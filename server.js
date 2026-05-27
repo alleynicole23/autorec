@@ -8,11 +8,10 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 
 if (!process.env.ANTHROPIC_API_KEY) {
-  console.error('ERROR: ANTHROPIC_API_KEY is not set. Copy .env.example to .env and add your key.');
-  process.exit(1);
+  console.warn('WARN: ANTHROPIC_API_KEY not in .env — must be supplied via the app UI.');
 }
 
-const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+// client is created per-request so the key can come from the browser UI
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 
 app.use(express.json({ limit: '5mb' }));
@@ -268,6 +267,9 @@ function buildPrompt(stage, jd, inputs, previousOutput, refinement) {
 
 // ── Streaming generation ────────────────────────────────────────────────────
 app.post('/api/generate', async (req, res) => {
+  const apiKey = req.headers['x-api-key'] || process.env.ANTHROPIC_API_KEY;
+  if (!apiKey) return res.status(401).json({ error: 'No API key. Enter your Anthropic API key in the sidebar.' });
+
   const { stage, jd, inputs, previousOutput, refinement } = req.body;
   if (!stage) return res.status(400).json({ error: 'Stage is required' });
 
@@ -285,6 +287,7 @@ app.post('/api/generate', async (req, res) => {
   res.flushHeaders();
 
   try {
+    const anthropic = new Anthropic({ apiKey });
     const stream = anthropic.messages.stream({
       model: 'claude-sonnet-4-20250514',
       max_tokens: 2000,

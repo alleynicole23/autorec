@@ -1,5 +1,10 @@
 'use strict';
 
+// ── API key management ────────────────────────────────────────────────────────
+const KEY_STORAGE = 'autorec_api_key';
+function getApiKey() { return localStorage.getItem(KEY_STORAGE) || ''; }
+function setApiKey(k) { if (k) localStorage.setItem(KEY_STORAGE, k); else localStorage.removeItem(KEY_STORAGE); }
+
 // ── Constants ────────────────────────────────────────────────────────────────
 const STORAGE_KEY = 'autorec_v2';
 const STAGE_NAMES = ['', 'Job Intake', 'Boolean Generator', 'Candidate Screener', 'Outreach', 'Clarification', 'Writeup', 'Interview Prep'];
@@ -84,7 +89,7 @@ async function streamGenerate(params, { onChunk, onDone, onError }) {
   try {
     const resp = await fetch('/api/generate', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Api-Key': getApiKey() },
       body: JSON.stringify(params)
     });
     if (!resp.ok) {
@@ -211,6 +216,17 @@ function renderSidebar() {
         <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
         New Search
       </button>
+      <div class="key-section">
+        <div class="key-label">
+          <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+          Anthropic API Key
+        </div>
+        <div class="key-input-row">
+          <input type="password" id="apiKeyInput" class="key-input" placeholder="sk-ant-..." value="${escHtml(getApiKey())}" autocomplete="off" spellcheck="false">
+          <button id="saveKeyBtn" class="key-save-btn" title="Save key">${getApiKey() ? '✓' : 'Save'}</button>
+        </div>
+        ${!getApiKey() ? '<div class="key-warning">Required to generate output</div>' : ''}
+      </div>
     </div>`;
 
   attachSidebarEvents();
@@ -272,6 +288,20 @@ function attachSidebarEvents() {
     });
     inp.addEventListener('focus', () => inp.removeAttribute('readonly'));
   });
+
+  // API key save
+  const saveKeyBtn = document.getElementById('saveKeyBtn');
+  const apiKeyInput = document.getElementById('apiKeyInput');
+  if (saveKeyBtn && apiKeyInput) {
+    const saveKey = () => {
+      const val = apiKeyInput.value.trim();
+      setApiKey(val);
+      toast(val ? 'API key saved' : 'API key cleared');
+      renderSidebar(); // refresh to remove/show warning
+    };
+    saveKeyBtn.addEventListener('click', saveKey);
+    apiKeyInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveKey(); });
+  }
 }
 
 // ── Top bar ───────────────────────────────────────────────────────────────────
