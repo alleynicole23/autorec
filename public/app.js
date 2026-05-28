@@ -84,19 +84,57 @@ function stageHasOutput(role, n) {
 // ── Stream sequence (cancel stale streams on navigation) ─────────────────────
 let streamSeq = 0;
 
+// Two-step approach that works in StackBlitz WebContainers:
+// 1. Ask our server to build the prompt (no outbound calls needed server-side)
+// 2. Call the Anthropic API directly from the browser
 async function streamGenerate(params, { onChunk, onDone, onError }) {
   const mySeq = ++streamSeq;
+  const apiKey = getApiKey();
+
+  if (!apiKey) {
+    onError('No API key — enter your Anthropic key in the sidebar.');
+    return;
+  }
+
   try {
-    const resp = await fetch('/api/generate', {
+    // Step 1: Get the compiled prompt from our server
+    const promptResp = await fetch('/api/prompt', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Api-Key': getApiKey() },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params)
     });
-    if (!resp.ok) {
-      const err = await resp.json().catch(() => ({ error: 'Request failed' }));
-      if (streamSeq === mySeq) onError(err.error || 'Request failed');
+    if (!promptResp.ok) {
+      const err = await promptResp.json().catch(() => ({ error: 'Prompt build failed' }));
+      if (streamSeq === mySeq) onError(err.error || 'Prompt build failed');
       return;
     }
+    const { prompt } = await promptResp.json();
+
+    // Step 2: Stream directly from the Anthropic API in the browser
+    const resp = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true',
+      },
+      body: JSON.stringify({
+        model: 'claude-sonnet-4-20250514',
+        max_tokens: 2000,
+        stream: true,
+        system: 'You are an expert recruiting assistant. Follow all instructions precisely. Return only the requested output with no additional commentary or preamble.',
+        messages: [{ role: 'user', content: prompt }]
+      })
+    });
+
+    if (!resp.ok) {
+      const errData = await resp.json().catch(() => ({ error: { message: 'API request failed' } }));
+      if (streamSeq === mySeq) onError(errData.error?.message || `API error ${resp.status}`);
+      return;
+    }
+
+    // Parse Anthropic's SSE stream format
     const reader = resp.body.getReader();
     const dec = new TextDecoder();
     let buf = '';
@@ -108,21 +146,25 @@ async function streamGenerate(params, { onChunk, onDone, onError }) {
       buf = lines.pop();
       for (const line of lines) {
         if (!line.startsWith('data: ')) continue;
-        const payload = line.slice(6);
-        if (payload === '[DONE]') {
-          if (streamSeq === mySeq) onDone();
-          return;
-        }
+        const payload = line.slice(6).trim();
+        if (!payload) continue;
         try {
-          const { text, error } = JSON.parse(payload);
-          if (error) { if (streamSeq === mySeq) onError(error); return; }
-          if (text && streamSeq === mySeq) onChunk(text);
+          const event = JSON.parse(payload);
+          if (event.type === 'content_block_delta' && event.delta?.type === 'text_delta') {
+            if (streamSeq === mySeq) onChunk(event.delta.text);
+          } else if (event.type === 'message_stop') {
+            if (streamSeq === mySeq) onDone();
+            return;
+          } else if (event.type === 'error') {
+            if (streamSeq === mySeq) onError(event.error?.message || 'Stream error');
+            return;
+          }
         } catch {}
       }
     }
     if (streamSeq === mySeq) onDone();
   } catch (err) {
-    if (streamSeq === mySeq) onError(err.message);
+    if (streamSeq === mySeq) onError(err.message || 'Connection error');
   }
 }
 

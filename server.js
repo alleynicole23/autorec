@@ -266,6 +266,21 @@ function buildPrompt(stage, jd, inputs, previousOutput, refinement) {
 }
 
 // ── Streaming generation ────────────────────────────────────────────────────
+// ── Prompt-only endpoint (browser calls Anthropic directly) ────────────────
+// This is the primary path for StackBlitz and any environment where the
+// server cannot make outbound HTTPS requests to api.anthropic.com.
+app.post('/api/prompt', (req, res) => {
+  const { stage, jd, inputs, previousOutput, refinement } = req.body;
+  if (!stage) return res.status(400).json({ error: 'Stage is required' });
+  try {
+    const prompt = buildPrompt(Number(stage), jd || '', inputs, previousOutput, refinement);
+    res.json({ prompt });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// ── Server-side streaming (local / non-WebContainer environments) ───────────
 app.post('/api/generate', async (req, res) => {
   const apiKey = req.headers['x-api-key'] || process.env.ANTHROPIC_API_KEY;
   if (!apiKey) return res.status(401).json({ error: 'No API key. Enter your Anthropic API key in the sidebar.' });
