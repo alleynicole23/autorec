@@ -120,7 +120,7 @@ async function streamGenerate(params, { onChunk, onDone, onError }) {
         'anthropic-dangerous-direct-browser-access': 'true',
       },
       body: JSON.stringify({
-        model: 'claude-sonnet-4-20250514',
+        model: 'claude-sonnet-4-5',
         max_tokens: 2000,
         stream: true,
         system: 'You are an expert recruiting assistant. Follow all instructions precisely. Return only the requested output with no additional commentary or preamble.',

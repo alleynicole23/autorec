@@ -304,7 +304,7 @@ app.post('/api/generate', async (req, res) => {
   try {
     const anthropic = new Anthropic({ apiKey });
     const stream = anthropic.messages.stream({
-      model: 'claude-sonnet-4-20250514',
+      model: 'claude-sonnet-4-5',
       max_tokens: 2000,
       system: 'You are an expert recruiting assistant. Follow all instructions precisely. Return only the requested output with no additional commentary or preamble.',
       messages: [{ role: 'user', content: userMessage }],
