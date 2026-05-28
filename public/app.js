@@ -81,12 +81,45 @@ function stageHasOutput(role, n) {
   return (role.stages[n] && role.stages[n].output && role.stages[n].output.trim().length > 0);
 }
 
+// ── Client-side prompt builders ───────────────────────────────────────────────
+// Duplicated from server.js so generation never requires a server round-trip.
+function clientBuildPrompt({ stage, jd, inputs, previousOutput, refinement }) {
+  const names = { 1: 'Job Intake Confirmation Email', 2: 'LinkedIn Boolean Strings', 3: 'Candidate Screen Results', 4: 'Outreach Message', 5: 'Clarification Message', 6: 'Candidate Writeup', 7: 'Interview Prep Email' };
+  if (refinement && previousOutput) {
+    return `You previously generated this ${names[stage] || 'output'}:\n\n${previousOutput}\n\nThe recruiter wants you to refine it with this feedback:\n${refinement}\n\nRewrite the entire output incorporating the feedback. Follow all the same formatting rules as before. Return only the rewritten output with no preamble or commentary.`;
+  }
+  const j = jd || '';
+  const i = inputs || {};
+  switch (Number(stage)) {
+    case 1: return `You are a specialist recruiter's assistant. A recruiter has shared a job description and/or brief notes from a client call.\n\nSource material:\n${j}\n\nExtract available information and populate this confirmation email template. Leave a field's value completely blank if the information is not present in the source - do not guess or fabricate anything. Return only the email body with no preamble or commentary.\n\n---\nHi,\n\nThank you for your time today. As discussed, if you can confirm the details below this will form the basis of the search that we conduct. Feel free to add/edit anything as you see fit.\n\nTitle:\nReporting to:\nBusiness need for the hire:\nWider team and where this role sits:\nEssential skills required to interview a candidate:\nQuestions to screen candidates:\nInterview Process:\nSelling points of the role/company:\nLocation:\nSalary:\nBenefits:\nBonus:\nVisa Sponsorship/Relocation package etc:\nIdeal Start Date:\nCV Feedback & Interview Feedback agreed SLAs:\n\nAs soon as you respond confirming the above, we will begin the search.\n\nBest,\n---`;
+
+    case 2: return `You are an expert recruiter who uses LinkedIn Recruiter daily. Generate exactly 5 Boolean search strings from this job description.\n\nJob Description:\n${j}\n\nGenerate exactly these 5 labeled searches. Each must be a valid LinkedIn Recruiter Boolean string using AND, OR, NOT, and quotes as needed.\n\nTitle Search 1: [Primary job title with closest synonyms and seniority variants]\nTitle Search 2: [Alternative or adjacent titles, broader angle - roles that often transition into this position]\nKeyword Search 1: [Core technical skills and tools explicitly named in the JD - AND the most critical, OR synonyms]\nKeyword Search 2: [Domain knowledge, industry terms, methodologies from the JD]\nKeyword Search 3: [Seniority signals, leadership indicators, cross-functional scope terms]\n\nReturn ONLY the 5 labeled lines above, nothing else. No explanation, no preamble, no blank lines between entries.`;
+
+    case 3: return `You are a recruiter screening LinkedIn profiles against a job description.\n\nRating criteria:\n- YES: Strong match, clearly meets essential requirements\n- MAYBE: Default for ambiguity - unclear tenure, partial fit, one gap that might be acceptable. Use this whenever uncertain.\n- NO: Clearly unsuitable, missing essential requirements\n\nJob Description:\n${j}\n\nLinkedIn profiles to screen:\n${i.profiles || ''}\n\nFor every candidate found in the text above, output exactly this format (one line per candidate, no blank lines between):\nCANDIDATE: [Full Name or "Unknown"] | RATING: [YES/MAYBE/NO] | REASON: [1-2 specific sentences]\n\nOutput only these lines. No preamble, no summary, no extra text.`;
+
+    case 4: return `Write a LinkedIn outreach message from a recruiter to a prospective candidate.\n\nJob Description:\n${j}\n\nSTRICT RULES - follow every one without exception:\n1. Write a punchy subject line referencing the role type, never the actual company name\n2. Never name the hiring company anywhere in the message - use "a leading [industry] company" or similar\n3. The message body opens with the placeholder [First Name] - no greeting word before it (no Hi, Hey, Dear, Hello)\n4. Describe the role, its mandate, and what makes it compelling in 2-3 sentences\n5. Include a bullet list (4-6 items) of the ideal candidate profile drawn from the JD\n6. State compensation, location, and visa/sponsorship info from the JD; write "not specified" if absent\n7. End with exactly this sentence: "If this is relevant, feel free to send over a resume and/or a good number to reach you. Best,"\n8. Zero em dashes anywhere in the output - use a hyphen or restructure the sentence\n9. Zero bold formatting - no ** or __ markdown\n\nOutput format:\nSubject: [subject line]\n\n[message body]`;
+
+    case 5: return `You are a recruiter writing a short pre-call message to a MAYBE candidate before scheduling a call.\n\nJob Description:\n${j}\n\nCandidate profile/background:\n${i.profile || ''}\n\nWrite the message using this exact template structure - fill in the bracketed parts with specifics from the profile and JD:\n\nHi [first name from profile] - really appreciate you responding and I want to be respectful of your time before we jump on a call, especially since I came to you. The reason I reached out was [specific named reason from their profile - what actually caught your attention]. That said I want to be upfront. Looking more closely at your experience, [name the specific gap or mismatch directly and clearly - not hedged, not vague]. Before I put time on the calendar I just want to gut-check - [one direct question about the gap].\n\nSTRICT RULES:\n- Under 200 words total\n- No em dashes - use a regular hyphen like shown in the template\n- No bold formatting\n- Exactly one closing question, not a list\n- Be specific - reference actual named details from their profile and the JD`;
+
+    case 6: return `Write a candidate writeup for a recruiter's shortlist submission.\n\nJob Description:\n${j}\n\nCandidate details:\nName: ${i.name || ''}\nCurrent Title: ${i.title || ''}\nCurrent Company: ${i.company || ''}\nCitizenship Status: ${i.citizenship || ''}\nCompensation Expectation: ${i.comp || ''}\nCall Notes: ${i.notes || ''}\n\nOutput in EXACTLY this format with no deviations:\n\n${i.name || '[Name]'}\n${i.title || '[Title]'} / ${i.company || '[Company]'}\nCitizenship: ${i.citizenship || '[Citizenship]'}\nCompensation Expectation: ${i.comp || '[Comp]'}\n\n- [bullet 1]\n- [bullet 2]\n- [bullet 3]\n- [bullet 4]\n- [bullet 5]\n- [bullet 6]\n\nSTRICT RULES:\n- Exactly 6 bullet points - no more, no less\n- Each bullet maps a specific aspect of their background to a specific JD requirement\n- Factual and grounded in the call notes - no overselling, no invented claims\n- No em dashes\n- No bold formatting`;
+
+    case 7: {
+      const optionals = [
+        i.hmPrefs ? `HM Preferences / Feedback from rejected candidates:\n${i.hmPrefs}` : '',
+        i.priorRounds ? `Intel from prior interview rounds:\n${i.priorRounds}` : '',
+        i.companyAbout ? `Company About page:\n${i.companyAbout}` : '',
+      ].filter(Boolean).join('\n\n');
+      return `Write a comprehensive interview preparation email from a recruiter to a candidate.\n\nJob Description:\n${i.jd || j}\n\nCandidate Resume:\n${i.resume || ''}\n\nHiring Manager / Interviewer LinkedIn Profile:\n${i.hmProfile || ''}\n\nInterview Format:\n${i.format || ''}\n\n${optionals ? optionals + '\n\n' : ''}Candidate's Compensation Expectation: ${i.comp || ''}\nLogistics to reinforce: ${i.logistics || ''}\n\nWrite a long thorough prep email with these 6 sections in this exact order:\n1. About the company\n2. About the interviewer\n3. What to expect and likely questions\n4. How to tie their experience into the role\n5. Questions the candidate should ask\n6. Core logistics (comp, on-site days, start date, visa, anything flagged)\n\nSTRICT RULES:\n- Professional but warm tone - written as if by a recruiter who knows both sides well\n- No em dashes anywhere - use hyphens or restructure sentences\n- No bold formatting - no ** or __ markdown\n- Long-form and thorough - this is a comprehensive prep document, not a summary\n- Reference specific details from the resume, JD, and interviewer profile throughout\n- Each section has a plain-text heading (e.g. "About the company")`;
+    }
+
+    default: throw new Error('Unknown stage: ' + stage);
+  }
+}
+
 // ── Stream sequence (cancel stale streams on navigation) ─────────────────────
 let streamSeq = 0;
 
-// Two-step approach that works in StackBlitz WebContainers:
-// 1. Ask our server to build the prompt (no outbound calls needed server-side)
-// 2. Call the Anthropic API directly from the browser
+// Prompts are built entirely in the browser; only /api/upload uses the server.
 async function streamGenerate(params, { onChunk, onDone, onError }) {
   const mySeq = ++streamSeq;
   const apiKey = getApiKey();
@@ -96,21 +129,15 @@ async function streamGenerate(params, { onChunk, onDone, onError }) {
     return;
   }
 
+  let prompt;
   try {
-    // Step 1: Get the compiled prompt from our server
-    const promptResp = await fetch('/api/prompt', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params)
-    });
-    if (!promptResp.ok) {
-      const err = await promptResp.json().catch(() => ({ error: 'Prompt build failed' }));
-      if (streamSeq === mySeq) onError(err.error || 'Prompt build failed');
-      return;
-    }
-    const { prompt } = await promptResp.json();
+    prompt = clientBuildPrompt(params);
+  } catch (err) {
+    onError(err.message);
+    return;
+  }
 
-    // Step 2: Stream directly from the Anthropic API in the browser
+  try {
     const resp = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: {
